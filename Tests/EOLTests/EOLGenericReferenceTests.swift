@@ -131,4 +131,54 @@ struct EOLGenericReferenceTests {
             """, models: [annotations, metamodel])
         #expect(output == "true\nfalse\n")
     }
+
+    /// Creates an empty model of a metamodel that declares a class of its own called
+    /// `EObject`, extended by `Node`, and a `Holder` whose references are typed with it.
+    private func ownEObjectModel() async -> EOLModel {
+        let ownEObject = EClass(name: EcoreClassifier.eObject.rawValue)
+        let holder = EClass(
+            name: "Holder",
+            eStructuralFeatures: [
+                EReference(name: "ref", eType: ownEObject),
+                EReference(name: "refs", eType: ownEObject, upperBound: -1),
+                EReference(name: "any", eType: EcorePackage.metaClass(.eObject)),
+            ])
+        let package = EPackage(
+            name: "own", nsURI: "http://example.org/own-eobject", nsPrefix: "own",
+            eClassifiers: [
+                ownEObject, EClass(name: "Node", eSuperTypes: [ownEObject]), EClass(name: "Other"),
+                EClass(name: "Explicit", eSuperTypes: [EcorePackage.metaClass(.eObject)]), holder,
+            ])
+        return await EOLModel.empty(
+            name: "Own", packages: [package], resourceSet: ResourceSet(), uri: "memory:/own.xmi")
+    }
+
+    @Test("A reference typed with a class called EObject that a metamodel declares accepts its instances")
+    func declaredEObjectReferenceAccepts() async throws {
+        let output = try await EpsilonFixtures.run(
+            """
+            var h = new Own!Holder;
+            h.ref = new Own!Node;
+            h.ref.isKindOf(Own!EObject).println();
+            h.ref = new Own!EObject;
+            h.refs = Sequence{new Own!Node, new Own!EObject};
+            h.refs.size().println();
+            h.any = new Own!Other;
+            h.any.isKindOf(Own!Other).println();
+            new Own!Other.isKindOf(Own!EObject).println();
+            """, models: [await ownEObjectModel()])
+        #expect(output == "true\n2\ntrue\nfalse\n")
+    }
+
+    @Test("A reference typed with a class called EObject that a metamodel declares refuses other elements", arguments: [
+        "h.ref = new Own!Other;",
+        "h.ref = new Own!Explicit;",
+        "h.ref = new Own!Holder;",
+        "h.refs = Sequence{new Own!Node, new Own!Other};",
+    ])
+    func declaredEObjectReferenceRefuses(source: String) async throws {
+        let error = await EpsilonFixtures.failure(
+            "var h = new Own!Holder;\n" + source, models: [await ownEObjectModel()])
+        #expect(error?.code == EOLDiagnosticCode.typeMismatch.rawValue, "\(String(describing: error))")
+    }
 }
