@@ -168,7 +168,10 @@ enum EOLTypes {
     ///
     /// Classes match by identifier. Within one metamodel, where identifiers can
     /// differ (for example after the metamodel was loaded twice), they also match
-    /// by name.
+    /// by name. Every class conforms to Ecore's `EObject`, as every model element
+    /// is an `EObject`. A class called `EObject` that a metamodel declares for itself
+    /// is an ordinary class: only the class itself and its subclasses conform to it,
+    /// and it never matches Ecore's `EObject` by name.
     ///
     /// - Parameters:
     ///   - eClass: The class to test.
@@ -176,8 +179,9 @@ enum EOLTypes {
     ///   - byName: Whether classes with equal names match.
     /// - Returns: Whether `eClass` conforms to `other`.
     static func conforms(_ eClass: EClass, to other: EClass, byName: Bool) -> Bool {
-        if same(eClass, other, byName: byName) { return true }
-        return eClass.allSuperTypes.contains { same($0, other, byName: byName) }
+        if eClass.conforms(to: other) { return true }
+        guard byName else { return false }
+        return isNamesake(eClass, of: other) || eClass.allSuperTypes.contains { isNamesake($0, of: other) }
     }
 
     /// Whether two classes are the same class.
@@ -188,6 +192,20 @@ enum EOLTypes {
     ///   - byName: Whether classes with equal names match.
     /// - Returns: Whether they have the same identifier, or the same name if allowed.
     static func same(_ lhs: EClass, _ rhs: EClass, byName: Bool) -> Bool {
-        lhs.id == rhs.id || (byName && lhs.name == rhs.name)
+        lhs.id == rhs.id || (byName && isNamesake(lhs, of: rhs))
+    }
+
+    /// Whether two classes count as the same class because they have the same name.
+    ///
+    /// Ecore's `EObject` and a class called `EObject` that a metamodel declares for
+    /// itself are never namesakes.
+    ///
+    /// - Parameters:
+    ///   - eClass: The class to compare.
+    ///   - other: The class to compare it with.
+    /// - Returns: `true` if both classes have the same name and either both or neither
+    ///   are Ecore's `EObject`.
+    private static func isNamesake(_ eClass: EClass, of other: EClass) -> Bool {
+        eClass.name == other.name && eClass.isEObject == other.isEObject
     }
 }
