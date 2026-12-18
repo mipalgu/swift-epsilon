@@ -60,7 +60,10 @@ extension EOLInterpreter {
                 let operand = try await evaluate(operandExpression)
                 switch (op, operand) {
                 case (.not, .boolean(let flag)): return .boolean(!flag)
-                case (.negate, .integer(let number)): return .integer(-number)
+                case (.negate, .integer(let number)):
+                    let (result, overflow) = Int64(0).subtractingReportingOverflow(number)
+                    guard !overflow else { throw EOLError(.arithmetic, "Integer overflow in '-'") }
+                    return .integer(result)
                 case (.negate, .real(let number)): return .real(-number)
                 default:
                     throw EOLError(.typeMismatch, "Operator '\(op.rawValue)' cannot be applied to \(try await typeOf(operand).name)")

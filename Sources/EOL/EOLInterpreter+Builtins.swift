@@ -389,10 +389,20 @@ extension EOLInterpreter {
             return value
         }
         switch (name, arguments.count) {
-        case ("abs", 0): return integer.map { .integer(abs($0)) } ?? .real(abs(real))
-        case ("floor", 0): return integer.map { .integer($0) } ?? .integer(Int64(real.rounded(.down)))
-        case ("ceiling", 0): return integer.map { .integer($0) } ?? .integer(Int64(real.rounded(.up)))
-        case ("round", 0): return integer.map { .integer($0) } ?? .integer(Int64((real + 0.5).rounded(.down)))
+        case ("abs", 0):
+            if let integer {
+                guard integer < 0 else { return .integer(integer) }
+                let (result, overflow) = Int64(0).subtractingReportingOverflow(integer)
+                guard !overflow else { throw EOLError(.arithmetic, "Integer overflow in 'abs'") }
+                return .integer(result)
+            }
+            return .real(abs(real))
+        case ("floor", 0):
+            return try integer.map { .integer($0) } ?? .integer(Self.exactInteger(from: real.rounded(.down), operation: name))
+        case ("ceiling", 0):
+            return try integer.map { .integer($0) } ?? .integer(Self.exactInteger(from: real.rounded(.up), operation: name))
+        case ("round", 0):
+            return try integer.map { .integer($0) } ?? .integer(Self.exactInteger(from: (real + 0.5).rounded(.down), operation: name))
         case ("log", 0): return .real(Foundation.log(real))
         case ("log10", 0): return .real(Foundation.log10(real))
         case ("sqrt", 0): return .real(real.squareRoot())
@@ -406,7 +416,7 @@ extension EOLInterpreter {
         case ("mod", 1):
             if let integer, let divisor = arguments[0].integerValue {
                 guard divisor != 0 else { throw EOLError(.arithmetic, "Division by zero") }
-                return .integer(integer % divisor)
+                return .integer(divisor == -1 ? 0 : integer % divisor)
             }
             return .real(real.truncatingRemainder(dividingBy: try argumentReal(0)))
         case ("to", 1):
@@ -432,10 +442,26 @@ extension EOLInterpreter {
         case ("toHex", 0):
             guard let integer else { return nil }
             return .string(String(integer, radix: 16))
-        case ("asInteger", 0): return .integer(integer ?? Int64(real))
+        case ("asInteger", 0):
+            return try integer.map { .integer($0) } ?? .integer(Self.exactInteger(from: real.rounded(.towardZero), operation: name))
         case ("asReal", 0), ("asDouble", 0), ("asFloat", 0): return .real(real)
         default: return nil
         }
+    }
+
+    /// Converts a real number to an integer if it is finite and within the 64-bit signed range.
+    ///
+    /// - Parameters:
+    ///   - value: The real number, already rounded to an integral value.
+    ///   - operation: The name of the operation for error reporting.
+    /// - Returns: The converted 64-bit integer.
+    /// - Throws: ``EOLError`` with code ``EOLDiagnosticCode/arithmetic`` if the value is not
+    ///   finite or lies outside the range of `Int64`.
+    private static func exactInteger(from value: Double, operation: String) throws -> Int64 {
+        guard value.isFinite, let converted = Int64(exactly: value) else {
+            throw EOLError(.arithmetic, "Real \(value) is out of range for an integer in '\(operation)'")
+        }
+        return converted
     }
 
     // MARK: - Collections
